@@ -1,0 +1,51 @@
+name: Build Infinix Note 50X Kernel
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Source
+        uses: actions/checkout@v4
+
+      - name: Install Build Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential cpio flex libelf-dev libssl-dev lz4 python3 rsync unzip wget zip
+
+      - name: Download AOSP Clang r487747c
+        run: |
+          mkdir -p $HOME/clang
+          wget -qO clang.tar.gz "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/android14-security-release/clang-r487747c.tar.gz"
+          tar -xzf clang.tar.gz -C $HOME/clang
+          rm clang.tar.gz
+
+      - name: Compile GKI Kernel Image
+        env:
+          BRANCH: android14-6.1
+          KMI_GENERATION: 11
+        run: |
+          export PATH="$HOME/clang/bin:$PATH"
+          export KCFLAGS="-D__ANDROID_COMMON_KERNEL__"
+          make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 gki_defconfig
+          ./scripts/config --file out/.config -d TRIM_UNUSED_KSYMS
+          make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 olddefconfig
+          make -j$(nproc) O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 Image
+
+      - name: Package AnyKernel3 Zip
+        run: |
+          git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git -b master AnyKernel3
+          rm -rf AnyKernel3/.git AnyKernel3/README.md AnyKernel3/LICENSE
+          sed -i -e 's/do.devicecheck=1/do.devicecheck=0/g' -e 's|BLOCK=.*;|BLOCK=auto;|g' -e 's/IS_SLOT_DEVICE=0;/IS_SLOT_DEVICE=auto;/g' AnyKernel3/anykernel.sh
+          cp out/arch/arm64/boot/Image AnyKernel3/
+          cd AnyKernel3 && zip -r9 ../Infinix-Note50X-6.1.157-Test.zip *
+
+      - name: Upload Kernel Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Infinix-Note50X-6.1.157-Test
+          path: Infinix-Note50X-6.1.157-Test.zip
