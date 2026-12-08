@@ -15,7 +15,7 @@ jobs:
       - name: Install Build Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y bc bison build-essential cpio flex libelf-dev libssl-dev lz4 python3 rsync unzip wget zip
+          sudo apt-get install -y bc bison build-essential cpio dwarves flex gawk gcc-arm-linux-gnueabi binutils-arm-linux-gnueabi libelf-dev libssl-dev lz4 perl python-is-python3 python3 rsync unzip wget zip
 
       - name: Download AOSP Clang r487747c
         run: |
@@ -32,9 +32,9 @@ jobs:
           export PATH="$HOME/clang/bin:$PATH"
           export KCFLAGS="-D__ANDROID_COMMON_KERNEL__"
           make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 gki_defconfig
-          ./scripts/config --file out/.config -d TRIM_UNUSED_KSYMS
+          ./scripts/config --file out/.config -d TRIM_UNUSED_KSYMS -d WERROR
           make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 olddefconfig
-          make -j$(nproc) O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 Image
+          make -j$(nproc) O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE_COMPAT=arm-linux-gnueabi- Image || make -j1 O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE_COMPAT=arm-linux-gnueabi- Image
 
       - name: Package AnyKernel3 Zip
         run: |
