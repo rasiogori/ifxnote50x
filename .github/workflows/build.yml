@@ -17,6 +17,19 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y bc bison build-essential cpio dwarves flex gawk gcc-arm-linux-gnueabi binutils-arm-linux-gnueabi libelf-dev libssl-dev lz4 perl python-is-python3 python3 rsync unzip wget zip
 
+      - name: Integrate KernelSU, SUSFS & Baseband Guard
+        run: |
+          curl -LSs "https://raw.githubusercontent.com/tiann/KernelSU/main/kernel/setup.sh" | bash -s main
+          git clone --depth=1 https://gitlab.com/simonpunk/susfs4ksu.git -b gki-android14-6.1 /tmp/susfs4ksu
+          cp -rp /tmp/susfs4ksu/kernel_patches/fs/* fs/
+          cp -rp /tmp/susfs4ksu/kernel_patches/include/linux/* include/linux/
+          cd KernelSU && patch -p1 -F 3 < /tmp/susfs4ksu/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch && cd ..
+          SUSFS_PATCH=$(ls /tmp/susfs4ksu/kernel_patches/50_add_susfs_in_gki-android14-6.1*.patch | head -n 1)
+          patch -p1 -F 3 < "$SUSFS_PATCH"
+          curl -LSs "https://raw.githubusercontent.com/vc-teahouse/Baseband-guard/main/setup.sh" | bash
+          sed -i '/^config LSM$/,/^help$/{ /^[[:space:]]*default/ { /baseband_guard/! s/selinux/selinux,baseband_guard/ } }' security/Kconfig
+          touch .scmversion
+
       - name: Download AOSP Clang r487747c
         run: |
           mkdir -p $HOME/clang
@@ -24,16 +37,47 @@ jobs:
           tar -xzf clang.tar.gz -C $HOME/clang
           rm clang.tar.gz
 
-      - name: Compile GKI Kernel Image
+      - name: Configure & Compile Kernel Image
         env:
           BRANCH: android14-6.1
           KMI_GENERATION: 11
+          LOCALVERSION: ""
         run: |
           export PATH="$HOME/clang/bin:$PATH"
-          export KCFLAGS="-D__ANDROID_COMMON_KERNEL__"
+          export KCFLAGS="-D__ANDROID_COMMON_KERNEL__ -mtune=cortex-a78"
           find tools -name "Makefile*" -exec sed -i -E 's/-Werror(=[a-zA-Z0-9_-]+)?/-Wno-error/g' {} +
           make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 HOSTCFLAGS="-Wno-error -Wno-incompatible-pointer-types-discards-qualifiers" gki_defconfig
-          ./scripts/config --file out/.config -d TRIM_UNUSED_KSYMS -d WERROR
+
+          ./scripts/config --file out/.config \
+            -d TRIM_UNUSED_KSYMS \
+            -d WERROR \
+            -e KSU \
+            -e KSU_SUSFS \
+            -e BBG \
+            -e RCU_LAZY \
+            -d RCU_LAZY_DEFAULT_OFF \
+            -d HZ_250 \
+            -e HZ_300 \
+            --set-val HZ 300 \
+            -e TCP_CONG_ADVANCED \
+            -e TCP_CONG_BBR \
+            -e DEFAULT_BBR \
+            --set-str DEFAULT_TCP_CONG bbr \
+            -e NET_SCH_CAKE \
+            -e NET_SCH_FQ_CODEL \
+            -e TMPFS_XATTR \
+            -e TMPFS_POSIX_ACL \
+            -d DEBUG_INFO \
+            -d DEBUG_INFO_BTF \
+            -d KASAN \
+            -d UBSAN \
+            -d GCOV_KERNEL \
+            -d FTRACE \
+            -d FUNCTION_TRACER \
+            -d DYNAMIC_FTRACE \
+            -d STACK_TRACER \
+            -d BLK_DEV_IO_TRACE
+
           make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 HOSTCFLAGS="-Wno-error -Wno-incompatible-pointer-types-discards-qualifiers" olddefconfig
           make -j$(nproc) O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 HOSTCFLAGS="-Wno-error -Wno-incompatible-pointer-types-discards-qualifiers" CROSS_COMPILE_COMPAT=arm-linux-gnueabi- Image
 
@@ -43,10 +87,10 @@ jobs:
           rm -rf AnyKernel3/.git AnyKernel3/README.md AnyKernel3/LICENSE
           sed -i -e 's/do.devicecheck=1/do.devicecheck=0/g' -e 's|BLOCK=.*;|BLOCK=auto;|g' -e 's/IS_SLOT_DEVICE=0;/IS_SLOT_DEVICE=auto;/g' AnyKernel3/anykernel.sh
           cp out/arch/arm64/boot/Image AnyKernel3/
-          cd AnyKernel3 && zip -r9 ../Infinix-Note50X-6.1.157-Test.zip *
+          cd AnyKernel3 && zip -r9 ../Infinix-Note50X-6.1.157-KSU-SUSFS.zip *
 
       - name: Upload Kernel Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Infinix-Note50X-6.1.157-Test
-          path: Infinix-Note50X-6.1.157-Test.zip
+          name: Infinix-Note50X-6.1.157-KSU-SUSFS
+          path: Infinix-Note50X-6.1.157-KSU-SUSFS.zip
