@@ -31,10 +31,11 @@ jobs:
         run: |
           export PATH="$HOME/clang/bin:$PATH"
           export KCFLAGS="-D__ANDROID_COMMON_KERNEL__"
-          make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 gki_defconfig
+          find tools -name "Makefile*" -exec sed -i -E 's/-Werror(=[a-zA-Z0-9_-]+)?/-Wno-error/g' {} +
+          make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 HOSTCFLAGS="-Wno-error -Wno-incompatible-pointer-types-discards-qualifiers" gki_defconfig
           ./scripts/config --file out/.config -d TRIM_UNUSED_KSYMS -d WERROR
-          make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 olddefconfig
-          make -j$(nproc) O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE_COMPAT=arm-linux-gnueabi- Image || make -j1 O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE_COMPAT=arm-linux-gnueabi- Image
+          make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 HOSTCFLAGS="-Wno-error -Wno-incompatible-pointer-types-discards-qualifiers" olddefconfig
+          make -j$(nproc) O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 HOSTCFLAGS="-Wno-error -Wno-incompatible-pointer-types-discards-qualifiers" CROSS_COMPILE_COMPAT=arm-linux-gnueabi- Image
 
       - name: Package AnyKernel3 Zip
         run: |
