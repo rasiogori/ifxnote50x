@@ -28,7 +28,10 @@ jobs:
           patch -p1 -F 3 < "$SUSFS_PATCH"
           curl -LSs "https://raw.githubusercontent.com/vc-teahouse/Baseband-guard/main/setup.sh" | bash
           sed -i '/^config LSM$/,/^help$/{ /^[[:space:]]*default/ { /baseband_guard/! s/selinux/selinux,baseband_guard/ } }' security/Kconfig
-          touch .scmversion
+          find tools -name "Makefile*" -exec sed -i -E 's/-Werror(=[a-zA-Z0-9_-]+)?/-Wno-error/g' {} +
+          git config user.name "android-build"
+          git config user.email "build@android.com"
+          git add -A && git commit -m "Apply KernelSU, SUSFS, BBG and build fixes"
 
       - name: Download AOSP Clang r487747c
         run: |
@@ -45,7 +48,6 @@ jobs:
         run: |
           export PATH="$HOME/clang/bin:$PATH"
           export KCFLAGS="-D__ANDROID_COMMON_KERNEL__ -mtune=cortex-a78"
-          find tools -name "Makefile*" -exec sed -i -E 's/-Werror(=[a-zA-Z0-9_-]+)?/-Wno-error/g' {} +
           make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 HOSTCFLAGS="-Wno-error -Wno-incompatible-pointer-types-discards-qualifiers" gki_defconfig
 
           ./scripts/config --file out/.config \
@@ -79,6 +81,9 @@ jobs:
             -d BLK_DEV_IO_TRACE
 
           make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 HOSTCFLAGS="-Wno-error -Wno-incompatible-pointer-types-discards-qualifiers" olddefconfig
+          make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 HOSTCFLAGS="-Wno-error -Wno-incompatible-pointer-types-discards-qualifiers" prepare
+          echo "Verified Kernel Release: $(cat out/include/config/kernel.release)"
+          grep -q "6.1.157-android14-11" out/include/config/kernel.release
           make -j$(nproc) O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 HOSTCFLAGS="-Wno-error -Wno-incompatible-pointer-types-discards-qualifiers" CROSS_COMPILE_COMPAT=arm-linux-gnueabi- Image
 
       - name: Package AnyKernel3 Zip
